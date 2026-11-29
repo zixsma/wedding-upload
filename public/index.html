@@ -181,6 +181,8 @@
   .picker .t1 { font-size: 20px; color: var(--pink-deep); margin-top: 6px; }
   .picker .t2 { font-size: 14px; color: var(--ink-soft); }
   .picker input { display: none; }
+  .ios-tip { font-size: 13px; color: var(--ink-soft); text-align: left; margin: 10px 2px 0; line-height: 1.5; }
+  .ios-tip[hidden] { display: none; }
 
   .list { list-style: none; margin: 18px 0 0; padding: 0; text-align: left; }
   .item {
@@ -647,6 +649,9 @@
           <div class="t2">Choose photos &amp; videos · เลือกได้หลายไฟล์</div>
         </label>
 
+        <!-- iPhone/iPad only. iOS converts picked photos (HEIC to JPEG) before the page gets them,
+             with no progress shown; the website can't turn that off, so suggest smaller batches. -->
+        <p class="ios-tip" id="iosTip" hidden>📱 iPhone: เลือกทีละประมาณ 30–50 รูป หรือ 10 วิดีโอ แล้วกดเลือกเพิ่มได้เรื่อย ๆ (ถ้าเลือกเยอะ เครื่องจะค้างสักพักก่อนรูปขึ้น) · Pick about 30–50 photos or 10 videos at a time, then add more. Big selections make the iPhone pause before the files appear.</p>
         <ul class="list" id="list"></ul>
 
         <div class="send-bar">
@@ -1197,7 +1202,7 @@
 
   const EXT = {
     jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', heif: 'image/heif',
-    gif: 'image/gif', webp: 'image/webp', mov: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/x-m4v',
+    gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', mov: 'video/quicktime', mp4: 'video/mp4', m4v: 'video/x-m4v',
     '3gp': 'video/3gpp', avi: 'video/x-msvideo', mkv: 'video/x-matroska', webm: 'video/webm'
   };
   const isMedia = (t) => t.startsWith('image/') || t.startsWith('video/');
@@ -1217,45 +1222,63 @@
     if (skipped) summary.textContent = `ข้ามไฟล์ที่ไม่ใช่รูป/วิดีโอ ${skipped} ไฟล์ · Skipped ${skipped} non-photo/video file(s)`;
   }
 
+  // The file list. Built once when files are added or removed; while uploading,
+  // only the file that changed is redrawn (redrawing hundreds each time froze phones).
   function render() {
     listEl.innerHTML = '';
-    for (const it of items) {
-      const li = document.createElement('li');
-      li.className = 'item' + (it.status === 'done' ? ' done' : '');
-      let t;
-      if (it.type.startsWith('image/') && !/hei[cf]/.test(it.type)) {
-        t = document.createElement('img');
-        it.thumbUrl = it.thumbUrl || URL.createObjectURL(it.file);
-        t.src = it.thumbUrl; t.alt = '';
-      } else {
-        t = document.createElement('div');
-        t.textContent = it.type.startsWith('video/') ? '🎬' : '🖼️';
-      }
-      t.className = 'thumb';
-      li.appendChild(t);
-
-      const meta = document.createElement('div');
-      meta.className = 'meta';
-      meta.innerHTML = '<div class="name"></div><div class="sub"></div><div class="bar"><i></i></div>';
-      meta.querySelector('.name').textContent = it.file.name;
-      li.appendChild(meta);
-
-      if (it.status === 'ready' || it.status === 'error') {
-        const rm = document.createElement('button');
-        rm.className = 'rm'; rm.type = 'button'; rm.textContent = '×'; rm.title = 'Remove';
-        rm.disabled = busy;
-        rm.onclick = () => { if (it.thumbUrl) URL.revokeObjectURL(it.thumbUrl); items = items.filter(x => x !== it); render(); };
-        li.appendChild(rm);
-      } else {
-        const st = document.createElement('span');
-        st.className = 'state';
-        st.textContent = it.status === 'done' ? '✅' : '⏳';
-        li.appendChild(st);
-      }
-      it.el = li;
-      listEl.appendChild(li);
-      paint(it);
+    for (const it of items) listEl.appendChild(buildItem(it));
+    renderControls();
+  }
+  function refreshItem(it) {
+    const old = it.el;
+    const li = buildItem(it);
+    if (old && old.parentNode === listEl) old.replaceWith(li); else listEl.appendChild(li);
+    renderControls();
+  }
+  function buildItem(it) {
+    const li = document.createElement('li');
+    li.className = 'item' + (it.status === 'done' ? ' done' : '');
+    let t;
+    if (it.thumbUrl) {
+      t = document.createElement('img');
+      t.src = it.thumbUrl; t.alt = '';
+    } else {
+      t = document.createElement('div');
+      t.textContent = it.type.startsWith('video/') ? '🎬' : '🖼️';
+      if (it.type.startsWith('image/')) queueThumb(it);
     }
+    t.className = 'thumb';
+    li.appendChild(t);
+
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.innerHTML = '<div class="name"></div><div class="sub"></div><div class="bar"><i></i></div>';
+    meta.querySelector('.name').textContent = it.file.name;
+    li.appendChild(meta);
+
+    if (it.status === 'ready' || it.status === 'error') {
+      const rm = document.createElement('button');
+      rm.className = 'rm'; rm.type = 'button'; rm.textContent = '×'; rm.title = 'Remove';
+      rm.disabled = busy;
+      rm.onclick = () => {
+        if (it.thumbUrl) URL.revokeObjectURL(it.thumbUrl);
+        items = items.filter(x => x !== it);
+        li.remove();
+        renderControls();
+      };
+      li.appendChild(rm);
+    } else {
+      const st = document.createElement('span');
+      st.className = 'state';
+      st.textContent = it.status === 'done' ? '✅' : '⏳';
+      li.appendChild(st);
+    }
+    it.el = li;
+    paint(it);
+    return li;
+  }
+  // Send button, Back link and the summary line under the list.
+  function renderControls() {
     const pending = items.filter(it => it.status !== 'done');
     sendBtn.disabled = busy || pending.length === 0;
     $('backAlbum').disabled = busy;
@@ -1264,7 +1287,58 @@
     if (!busy && pending.length) {
       const total = pending.reduce((s, it) => s + it.file.size, 0);
       summary.textContent = `${pending.length} ไฟล์ · ${pending.length} file(s) · ${fmt(total)}`;
+    } else if (!busy && !items.length) {
+      summary.textContent = '';
     }
+  }
+
+  // Small thumbnails, made one at a time in the background. Showing the full-size
+  // photos (12-48 MP each) as thumbnails used so much memory that phones froze
+  // when many were chosen. Each one is decoded once, shrunk, and released.
+  const THUMB_PX = 240;
+  const thumbQueue = [];
+  let thumbBusy = false;
+  function queueThumb(it) {
+    if (it.thumbQueued) return;
+    it.thumbQueued = true;
+    thumbQueue.push(it);
+    nextThumb();
+  }
+  async function nextThumb() {
+    if (thumbBusy) return;
+    const it = thumbQueue.shift();
+    if (!it) return;
+    thumbBusy = true;
+    let url = null;
+    if (items.includes(it)) { // skip files removed meanwhile
+      try { url = await makeThumb(it.file); } catch (_) { url = null; } // e.g. HEIC on a PC: keep the 🖼️ icon
+    }
+    thumbBusy = false;
+    if (url && items.includes(it)) {
+      it.thumbUrl = url;
+      const old = it.el && it.el.querySelector('.thumb');
+      if (old) {
+        const img = document.createElement('img');
+        img.className = 'thumb'; img.alt = ''; img.src = url;
+        old.replaceWith(img);
+      }
+    } else if (url) URL.revokeObjectURL(url);
+    setTimeout(nextThumb, 30); // let the page breathe between thumbnails
+  }
+  async function makeThumb(file) {
+    if (!window.createImageBitmap) return null;
+    let bmp;
+    try { bmp = await createImageBitmap(file, { resizeWidth: THUMB_PX, resizeQuality: 'low' }); }
+    catch (_) { bmp = await createImageBitmap(file); } // older Safari: no resize option
+    const scale = Math.min(1, THUMB_PX / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bmp.width * scale));
+    canvas.height = Math.max(1, Math.round(bmp.height * scale));
+    canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    if (bmp.close) bmp.close();
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/jpeg', 0.7));
+    canvas.width = canvas.height = 0; // free the canvas memory now (iOS keeps it otherwise)
+    return blob ? URL.createObjectURL(blob) : null;
   }
 
   function paint(it) {
@@ -1310,7 +1384,7 @@
   }
 
   async function uploadOne(it) {
-    it.status = 'uploading'; it.error = null; render();
+    it.status = 'uploading'; it.error = null; refreshItem(it);
     if (!it.url) {
       it.url = await server('startUpload', {
         name: it.file.name, type: it.type, size: it.file.size,
@@ -1346,7 +1420,7 @@
         it.error = 'ส่งไม่สำเร็จ · ' + ((e && e.message) || 'Upload failed');
         if (/HTTP 4\d\d/.test(it.error)) it.url = null; // session expired, start fresh next time
       }
-      render();
+      refreshItem(it);
     }
     busy = false; render();
     const failed = items.filter(it => it.status === 'error').length;
@@ -1362,10 +1436,12 @@
 
   function resetUpload() {
     items.forEach(it => it.thumbUrl && URL.revokeObjectURL(it.thumbUrl));
-    items = []; summary.textContent = ''; render();
+    items = []; thumbQueue.length = 0; summary.textContent = ''; render();
     document.body.classList.remove('is-done');
   }
 
+  const onAppleTouchDevice = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  $('iosTip').hidden = !onAppleTouchDevice;
   $('files').addEventListener('change', (e) => { addFiles(e.target.files); e.target.value = ''; });
   ['dragenter', 'dragover'].forEach(ev => picker.addEventListener(ev, e => { e.preventDefault(); picker.classList.add('drag'); }));
   ['dragleave', 'drop'].forEach(ev => picker.addEventListener(ev, e => { e.preventDefault(); picker.classList.remove('drag'); }));
