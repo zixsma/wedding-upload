@@ -366,12 +366,13 @@
     /* Summary + Send stay at the bottom of the window however long the list gets. */
     body[data-view="upload"] .send-bar {
       position: sticky; bottom: 16px; z-index: 2; margin-top: 18px;
-      display: flex; align-items: center; gap: 16px; padding: 12px 14px 12px 20px;
-      background: #fff; border: 1.5px solid var(--pink-soft); border-radius: 999px;
+      display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px;
+      background: #fff; border: 1.5px solid var(--pink-soft); border-radius: 22px;
       box-shadow: 0 8px 24px rgba(186, 92, 120, .2);
     }
-    body[data-view="upload"] .send-bar .summary { order: -1; flex: 1; margin: 0; text-align: left; }
-    body[data-view="upload"] .send-bar .btn { width: auto; margin: 0; padding: 12px 28px; font-size: 18px; flex: none; }
+    body[data-view="upload"] .send-bar .summary { order: -1; margin: 0; text-align: center; }
+    body[data-view="upload"] .send-bar .summary:empty { display: none; }
+    body[data-view="upload"] .send-bar .btn { width: 100%; margin: 0; }
     body[data-view="upload"] .thanks { padding-top: 30px; }
     body.is-done[data-view="upload"] .side .hero { display: block; } /* phones hide it on the thank-you screen; here it's the sidebar */
   }
